@@ -2,7 +2,7 @@
 
 ## What this is
 
-Small Python 3.10+ OSS library wrapping the Banco Central de Chile (BCCh) SIE REST API: fetch official macro series (UF, USD, TPM, IPC, IMACEC, PIB — 30 indexed, any other BCCh code via raw string), parse into typed data, cache in SQLite. Published on PyPI as `econchile` (v0.3.1, MIT).
+Small Python 3.10+ OSS library wrapping the Banco Central de Chile (BCCh) SIE REST API: fetch official macro series (UF, USD, TPM, IPC, IMACEC, PIB — 30 indexed, any other BCCh code via raw string), parse into typed data, cache in SQLite. Published on PyPI as `econchile` (v0.3.2, MIT).
 
 ## Commands
 
