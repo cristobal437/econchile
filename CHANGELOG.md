@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `Cache.purge()` no longer deletes `series_meta` for a series whose only
+  cached answer is an empty fetched window (weekend/holiday). `fetched_windows`
+  counts as coverage, so `metadata` survives cache hits (`specs/v032_cache_hardening_spec.md`).
+- `Cache.load()` wraps corrupt `series_meta.metadata` JSON as `BcchCacheError`
+  instead of leaking a raw `json.JSONDecodeError`.
+
 ## [0.3.1] - 2026-10-23
 
 Security patch for the eMudhra / emSign CA compromise. The private keys of

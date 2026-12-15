@@ -660,6 +660,14 @@ class Cache:
             missing_dates.append(hasta)
 
         try:
+            metadata = json.loads(meta_row[0]) if meta_row else {}
+        except json.JSONDecodeError as exc:
+            raise BcchCacheError(
+                f"cache read failed for {code} [{desde}..{hasta}]: "
+                f"corrupt series metadata JSON: {exc}"
+            ) from exc
+
+        try:
             series_obj: Series | str = Series.from_code(code)
         except KeyError:
             series_obj = code  # raw code outside the indexed catalog
@@ -669,7 +677,7 @@ class Cache:
             observations=[Observation(date=d, value=v) for d, v, _ in rows],
             fetched_at=fetched_at,
             source="api",
-            metadata=json.loads(meta_row[0]) if meta_row else {},
+            metadata=metadata,
             stale=stale,
             missing_dates=missing_dates,
         )
@@ -708,9 +716,13 @@ class Cache:
                         "DELETE FROM fetched_windows WHERE fetched_at < ?",
                         (cutoff,),
                     )
+                    # An empty fetched window is coverage too: keep metadata
+                    # while an unexpired window still references the series.
                     conn.execute(
-                        "DELETE FROM series_meta WHERE series NOT IN "
-                        "(SELECT DISTINCT series FROM observations)"
+                        "DELETE FROM series_meta WHERE series NOT IN ("
+                        "SELECT DISTINCT series FROM observations "
+                        "UNION "
+                        "SELECT DISTINCT series FROM fetched_windows)"
                     )
                     conn.execute(
                         "INSERT OR REPLACE INTO meta (key, value) "
