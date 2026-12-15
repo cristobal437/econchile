@@ -398,6 +398,29 @@ class TestPurge:
         reopened = Cache(db_path=db)
         assert reopened.size() == 0
 
+    def test_purge_keeps_metadata_for_empty_covered_window(self, cache, db):
+        """Empty (weekend) window is coverage: purge keeps its series_meta (v0.3.2 §1)."""
+        cache.put_observations(
+            _result(Series.USD, [], {"series_id": USD, "descripEsp": "Tipo de cambio nominal"}),
+            "2024-01-06", "2024-01-07",
+        )
+        assert cache.purge() == 0
+        assert _count(db, "series_meta") == 1
+        loaded = cache.load(Series.USD, "2024-01-06", "2024-01-07")
+        assert loaded.observations == []
+        assert loaded.metadata["descripEsp"] == "Tipo de cambio nominal"
+
+    def test_purge_drops_metadata_of_purged_empty_window(self, cache, db):
+        """Once the empty window ages past max_purge_age, its metadata is orphaned."""
+        cache.put_observations(
+            _result(Series.USD, [], {"series_id": USD}),
+            "2019-01-05", "2019-01-06",
+        )
+        _set_age(db, USD, days=6 * 365)
+        cache.purge()
+        assert _count(db, "fetched_windows") == 0
+        assert _count(db, "series_meta") == 0
+
 
 # ─── clear / size ──────────────────────────────────────────────────────
 
@@ -537,6 +560,21 @@ class TestErrors:
             cache.put_observations(sample_result, "2024-01-01", "2024-01-02")
         assert _count(db, "observations") == 0
         assert _count(db, "series_meta") == 0
+
+    def test_corrupt_series_metadata_raises_cache_error(self, cache, db, sample_result):
+        """Corrupt series_meta JSON surfaces as BcchCacheError, not JSONDecodeError (v0.3.2 §2)."""
+        cache.put_observations(sample_result, "2024-01-01", "2024-01-02")
+        conn = sqlite3.connect(str(db))
+        try:
+            conn.execute(
+                "UPDATE series_meta SET metadata = ? WHERE series = ?",
+                ("{broken", USD),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        with pytest.raises(BcchCacheError):
+            cache.load(USD, "2024-01-01", "2024-01-02")
 
 
 # ─── v0.3 phase 2: load() flags (spec §5.2, §5.3, §6) ──────────────────
