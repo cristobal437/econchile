@@ -18,6 +18,7 @@ from datetime import datetime
 import pytest
 import requests
 
+from econchile import OfflineClient
 from econchile.fetcher import Fetcher
 from econchile.series_map import Series
 from econchile.types import BcchApiError, Observation, SeriesResult
@@ -231,7 +232,48 @@ class TestFetchResult:
         assert len(result.observations) == 2
 
 
-# ─── Input validation ──────────────────────────────────────────────────
+# ─── Response and input validation ──────────────────────────────────────
+
+
+class TestResponseIntegrity:
+    @pytest.mark.parametrize("series", [Series.UF, "F073.TCO.PRE.Z.M"])
+    def test_rejects_unrelated_series(self, fake_get, series):
+        with pytest.raises(BcchApiError, match="seriesId"):
+            Fetcher(token="test").fetch(series, "2024-01-01", "2024-01-31")
+        assert len(fake_get.urls) == 1
+
+    def test_equivalent_raw_code(self, fake_get):
+        code = "F073.TCO.PRE.Z.M"
+        assert code not in {member.value for member in Series}
+        payload = json.loads(make_response())
+        payload["Series"]["seriesId"] = f" {code.lower()} "
+        fake_get.response_body = json.dumps(payload).encode()
+        result = Fetcher(token="test").fetch(code, "2024-01-01", "2024-01-31")
+        assert result.series == code
+
+    @pytest.mark.parametrize("problem", ["missing_obs", "bad_date", "wrong_series"])
+    def test_invalid_refresh_preserves_offline_data(self, fake_get, problem):
+        client = OfflineClient(token="test", db_path=":memory:")
+        start, end = "2024-01-01", "2024-01-31"
+        original = client.get(Series.USD, start, end)
+        payload = json.loads(make_response())
+        series = payload["Series"]
+        series["descripEsp"] = "Invalid refresh"
+        if problem == "missing_obs":
+            del series["Obs"]
+        elif problem == "bad_date":
+            series["Obs"][0]["indexDateString"] = "31-02-2024"
+        else:
+            series["seriesId"] = Series.UF.value
+        fake_get.response_body = json.dumps(payload).encode()
+
+        wider_end = "2024-02-01"
+        result = client.get(Series.USD, start, wider_end)
+        assert result.observations == original.observations
+        assert result.metadata == original.metadata
+        assert result.missing_dates == [wider_end]
+        assert not client._cache.covers(Series.USD, start, wider_end)
+        assert client._cache.load(Series.USD, start, end).metadata == original.metadata
 
 
 class TestFetchValidation:

@@ -22,7 +22,7 @@ Freshness classes (spec §4):
 - **fresh**: ``now - fetched_at <= ttl_seconds`` (default 24h)
 - **stale**: ``ttl < age <= max_stale_age`` (default 7d) — servable only in
   the offline fallback path
-- **expired**: ``age > max_stale_age`` — never served, purged after
+- **expired**: ``age > max(ttl_seconds, max_stale_age)`` — never served, purged after
   ``max_purge_age`` (default ~5y)
 
 Migration (spec §3): on first open of a v0.2 database, the legacy ``cache``
@@ -408,7 +408,9 @@ class Cache:
 
     def _cutoff(self, include_stale: bool) -> str:
         """Oldest ``fetched_at`` still usable: fresh only, or fresh + stale."""
-        max_age = self._max_stale_age if include_stale else self._ttl_seconds
+        max_age = self._ttl_seconds
+        if include_stale:
+            max_age = max(max_age, self._max_stale_age)
         oldest = datetime.now(timezone.utc) - timedelta(seconds=max_age)
         return oldest.isoformat(timespec="microseconds")
 
@@ -470,10 +472,10 @@ class Cache:
     ) -> None:
         """Store ``result`` in one transaction (all or nothing).
 
-        Upserts every observation with ``fetched_at = now`` (UTC), refreshes
-        the series metadata, and records the requested window when
-        ``desde``/``hasta`` are given (that is what lets :meth:`covers` know
-        the window was asked, even past the last published value).
+        With both bounds, replace the series' observations in that interval
+        and record coverage even if the response is empty. Without a complete
+        window, only upsert the supplied observations. Refresh metadata when
+        present and stamp observations with the current UTC time.
 
         Args:
             result: The series result to store.  Observations may be
@@ -489,14 +491,23 @@ class Cache:
         rows = []
         for obs in result.observations:
             if isinstance(obs, Observation):
-                rows.append((code, obs.date, obs.value, now))
+                date, value = obs.date, obs.value
             else:
-                rows.append((code, obs["date"], obs["value"], now))
+                date, value = obs["date"], obs["value"]
+            if desde is not None and hasta is not None and not desde <= date <= hasta:
+                continue
+            rows.append((code, date, value, now))
         try:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    if desde is not None and hasta is not None:
+                        # A complete response replaces this window, even when empty.
+                        conn.execute(
+                            "DELETE FROM observations WHERE series = ? AND date BETWEEN ? AND ?",
+                            (code, desde, hasta),
+                        )
                     conn.executemany(
                         "INSERT OR REPLACE INTO observations "
                         "(series, date, value, fetched_at) VALUES (?, ?, ?, ?)",

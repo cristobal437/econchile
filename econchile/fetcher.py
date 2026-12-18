@@ -238,7 +238,10 @@ class Fetcher:
                     f"undecodable response for series {code} ({desde}..{hasta}): {exc}"
                 ) from exc
             try:
-                return parse_response(text)
+                parsed = parse_response(text)
+                if parsed["series_id"].strip().casefold() != code.strip().casefold():
+                    raise ParsingError(-999, "seriesId does not match the requested series")
+                return parsed
             except ParsingError as exc:
                 raise BcchApiError(
                     f"BCCh API error for series {code} ({desde}..{hasta}): {exc}"

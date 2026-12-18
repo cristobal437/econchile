@@ -20,6 +20,7 @@ import requests
 # Add project root to path so we can import econchile.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from econchile.client import BcchClient
 from econchile.offline import OfflineClient
 from econchile.series_map import Series
 from econchile.types import (
@@ -525,6 +526,23 @@ class TestStaleServing:
         assert [o.date for o in result.observations] == ["2024-01-02", "2024-07-01"]
         assert result.stale is True
 
+    @pytest.mark.parametrize("points", [[], [("2024-01-02", 901.13)]])
+    def test_long_ttl_keeps_fresh_window_available_offline(self, tmp_path, points):
+        db = tmp_path / "long_ttl.db"
+        ttl = 30 * 86400
+        offline = OfflineClient(token="", db_path=db, ttl_seconds=ttl, strict=True)
+        stored = _usd(points)
+        offline._cache.put_observations(stored, DESDE, HASTA)
+        _set_age(offline, Series.USD.value, days=8)
+
+        normal = BcchClient(token="", db_path=db, ttl_seconds=ttl)
+        result = offline.get(Series.USD, DESDE, HASTA)
+        assert result == normal.get(Series.USD, DESDE, HASTA)
+        assert result.observations == stored.observations
+        assert result.stale is False
+        with pytest.raises(BcchOfflineError):
+            OfflineClient(token="", db_path=db).get(Series.USD, DESDE, HASTA)
+
     def test_expired_data_not_served(self, offline, sample_result):
         offline._cache.put_observations(sample_result, DESDE, HASTA)
         _set_age(offline, Series.USD.value, days=8)
@@ -533,6 +551,16 @@ class TestStaleServing:
         with pytest.raises(BcchOfflineError) as excinfo:
             offline.get(Series.USD, DESDE, HASTA)
         assert excinfo.value.context["cache_had_data"] is False
+
+    def test_empty_refresh_does_not_resurrect_old_values(self, offline, sample_result):
+        offline._cache.put_observations(sample_result, DESDE, HASTA)
+        offline.stub_result = _usd([])
+        assert offline.get(Series.USD, DESDE, HASTA).observations == []
+        offline.stub_error = BcchApiError("BCCh API is down")
+        result = offline.get(Series.USD, DESDE, HASTA)
+        assert result.observations == []
+        assert result.missing_dates == []
+        assert result.stale is False
 
     def test_covered_window_without_observations_served_empty(self, offline):
         """A fetched window with nothing published (a weekend) is an answer, not a miss."""

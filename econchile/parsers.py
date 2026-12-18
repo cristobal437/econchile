@@ -22,7 +22,7 @@ from econchile.converters import safe_float
 # ─── Error hierarchy ────────────────────────────────────────────────────
 
 class ParsingError(Exception):
-    """API-level error returned by BCCh (``Codigo != 0``)."""
+    """BCCh business error or malformed series response."""
 
     def __init__(self, codigo: int, descripcion: str) -> None:
         self.codigo = codigo
@@ -42,7 +42,7 @@ def parse_response(raw_text: str | bytes) -> dict[str, Any]:
         A dict with keys ``series_id``, ``observations``, and ``metadata``.
 
     Raises:
-        ParsingError: If the API-level ``Codigo`` is non-zero.
+        ParsingError: If ``Codigo`` is non-zero or the series data is malformed.
     """
     # ── Decode bytes if needed ──────────────────────────────────────
     if isinstance(raw_text, bytes):
@@ -75,10 +75,10 @@ def parse_response(raw_text: str | bytes) -> dict[str, Any]:
         raise ParsingError(-999, f"Series missing or not a dict: {type(series).__name__}")
 
     series_id: str = series.get("seriesId", "")
-    if not series_id:
-        raise ParsingError(-999, "seriesId missing or empty")
+    if not isinstance(series_id, str) or not series_id.strip():
+        raise ParsingError(-999, "seriesId missing or invalid")
 
-    raw_obs = series.get("Obs", [])
+    raw_obs = series.get("Obs")
     if not isinstance(raw_obs, list):
         raise ParsingError(-999, f"Obs is not a list: {type(raw_obs).__name__}")
 
@@ -125,8 +125,8 @@ def parse_observations(obs_list: list[dict[str, str]]) -> list[dict[str, Any]]:
         try:
             dt = datetime.strptime(date_str, "%d-%m-%Y")
             date_iso = dt.strftime("%Y-%m-%d")
-        except (ValueError, TypeError):
-            date_iso = date_str
+        except (ValueError, TypeError) as exc:
+            raise ParsingError(-999, "invalid observation date; expected DD-MM-YYYY") from exc
 
         # ── Parse the value ──────────────────────────────────────────
         if status == "ND":

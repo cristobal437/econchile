@@ -150,6 +150,36 @@ class TestPutGetObservations:
         ]
         assert cache.size() == 1
 
+    def test_refresh_replaces_only_requested_interval(self, cache):
+        a, b, c, d = (f"2024-01-0{i}" for i in range(1, 5))
+        cache.put_observations(_result(Series.USD, [(a, 1), (b, 2), (c, 3), (d, 4)]), a, d)
+        cache.put_observations(_result(Series.UF, [(c, 5)]), a, d)
+        # Even an extra point from the provider must not overwrite a neighboring window.
+        cache.put_observations(_result(Series.USD, [(a, 99), (b, None)]), b, c)
+
+        assert cache.get_observations(USD, a, d) == [
+            Observation(a, 1), Observation(b, None), Observation(d, 4),
+        ]
+        assert cache.get_observations(UF, a, d) == [Observation(c, 5)]
+        assert cache.covers(USD, a, d)
+
+    def test_failed_refresh_restores_previous_window(self, cache, db, sample_result):
+        start, end = "2024-01-01", "2024-01-02"
+        cache.put_observations(sample_result, start, end)
+        before = cache.load(USD, start, end)
+        conn = sqlite3.connect(db)
+        try:
+            conn.execute(
+                "CREATE TRIGGER fail_refresh BEFORE INSERT ON fetched_windows "
+                "BEGIN SELECT RAISE(ABORT, 'window write failed'); END"
+            )
+        finally:
+            conn.close()
+        with pytest.raises(BcchCacheError, match="window write failed"):
+            cache.put_observations(_result(Series.USD, [], {"new": True}), start, end)
+        assert cache.covers(USD, start, end)
+        assert cache.load(USD, start, end) == before
+
     def test_dict_observations_accepted(self, cache):
         """Observations given as plain dicts (as SeriesResult.to_dict allows) work."""
         result = SeriesResult(
