@@ -345,6 +345,10 @@ class TestMalformedResponses:
             '{"Codigo": 0, "Series": {"seriesId": "", "Obs": []}}',  # empty seriesId
             '{"Codigo": 0, "Series": {"seriesId": "X", "Obs": {"a": 1}}}',  # Obs not a list
             '{"Codigo": 0, "Series": {"seriesId": "X", "Obs": [{}]}}',  # obs missing fields
+            '{"Codigo": 0, "Series": {"seriesId": "X"}}',  # missing Obs, not an empty list
+            '{"Codigo": 0, "Series": {"seriesId": 123, "Obs": []}}',
+            '{"Codigo": 0, "Series": {"seriesId": "X", "Obs": ['
+            '{"indexDateString": "31-02-2024", "statusCode": "OK", "value": "1"}]}}',
         ],
     )
     def test_malformed_response_raises_parsing_error(self, payload):

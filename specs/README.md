@@ -5,7 +5,7 @@ Specs are the source of truth for behaviour. There are two kinds:
 - **Module specs** (`client_spec.md`, `fetcher_spec.md`, `cache_spec.md`,
   `offline_spec.md`, `parsers_spec.md`, `types_spec.md`, ...): the v0.1
   baseline, one per module.
-- **Release delta specs** (`v011_*`, `v012_*`, `v02_*`, `v021_*`, `v022_*`, `v0_3_*`, `v032_*`):
+- **Release delta specs** (`v011_*`, `v012_*`, `v02_*`, `v021_*`, `v022_*`, `v0_3_*`, `v032_*`, [v0.3.3](v033_data_integrity_spec.md)):
   what each release changed on top of the baseline.
 
 **When they disagree, the newest delta spec wins.** The tests in `tests/`

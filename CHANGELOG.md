@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-12-18
+
+### Fixed
+
+- Refreshing a date range removes cached observations that BCCh no longer returns.
+- Responses with missing `Obs`, invalid dates or the wrong series ID no longer replace cached data.
+- `OfflineClient` respects `ttl_seconds` longer than seven days.
+- The walkthrough uses a temporary database instead of clearing the user's cache.
+- Offline charts now include September rows labeled `sept.`.
+
+### Documentation
+
+- Clarified that `missing_dates` only reports gaps at the boundaries. Use `strict=True` to require full coverage.
+
 ## [0.3.2] - 2026-12-14
 
 ### Fixed
